@@ -15,6 +15,9 @@ spring:
       embedding:
         options:
           model: text-embedding-ada-002
+      eval:
+        options:
+          model: gpt-5-mini
     vectorstore:
       mariadb:
         initialize-schema: true

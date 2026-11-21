@@ -1,6 +1,8 @@
 package com.example.springai_rag.controllers;
 
 import com.example.springai_rag.services.LoggingDocumentReranker;
+import com.example.springai_rag.services.LoggingRewriteQueryTransformer;
+import com.example.springai_rag.services.RagEvaluationService;
 import com.example.springai_rag.services.VectorStoreService;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.vectorstore.QuestionAnswerAdvisor;
@@ -35,6 +37,9 @@ public class VectorController {
 
     @Autowired
     private VectorStoreService vectorStoreService;
+
+    @Autowired
+    private RagEvaluationService ragEvaluationService;
 
     @Autowired
     private VectorStore vectorStore;
@@ -97,6 +102,7 @@ public class VectorController {
                 .call()
                 .content();
         logTiming("chatv1", millisSince(started), vectorSearchMs, millisSince(llmStarted));
+        ragEvaluationService.evaluate(message, documents, answer);
         return answer;
     }
 
@@ -141,16 +147,17 @@ public class VectorController {
     @PostMapping("/openai/chatv3")
     public String getOpenAIResponseMetadataV3(@RequestBody String message, @RequestHeader String userid) {
         long started = System.nanoTime();
-        TimingVectorStore timedStore = new TimingVectorStore(vectorStore);
+        TimingVectorStore timedStore = new TimingVectorStore(vectorStore, true);
+        LoggingRewriteQueryTransformer queryRewrite = new LoggingRewriteQueryTransformer(
+                RewriteQueryTransformer.builder()
+                        .chatClientBuilder(_openAiChatClient.mutate().clone())
+                        .build()
+        );
 
         var advisor = RetrievalAugmentationAdvisor.builder()
 
                 // 🔹 Query Rewrite
-                .queryTransformers(
-                        RewriteQueryTransformer.builder()
-                                .chatClientBuilder(_openAiChatClient.mutate().clone())
-                                .build()
-                )
+                .queryTransformers(queryRewrite)
 
                 // 🔹 Query Expansion
                 .queryExpander(
@@ -189,6 +196,7 @@ public class VectorController {
                 .call()
                 .content();
         long callMs = millisSince(callStarted);
+        log.info("chatv3 queryRewrite calls={}", queryRewrite.callCount());
         logTiming("chatv3", millisSince(started), timedStore.searchMillis(), callMs - timedStore.searchMillis());
         return answer;
     }
@@ -204,10 +212,17 @@ public class VectorController {
     private static final class TimingVectorStore implements VectorStore {
 
         private final VectorStore delegate;
+        private final boolean logRetrieved;
         private long searchNanos;
+        private int searchCount;
 
         private TimingVectorStore(VectorStore delegate) {
+            this(delegate, false);
+        }
+
+        private TimingVectorStore(VectorStore delegate, boolean logRetrieved) {
             this.delegate = delegate;
+            this.logRetrieved = logRetrieved;
         }
 
         private long searchMillis() {
@@ -218,11 +233,48 @@ public class VectorController {
         public List<Document> similaritySearch(SearchRequest request) {
             long started = System.nanoTime();
             try {
-                return delegate.similaritySearch(request);
+                List<Document> documents = delegate.similaritySearch(request);
+                if (logRetrieved) {
+                    logRetrieved(request, documents);
+                }
+                return documents;
             }
             finally {
                 searchNanos += System.nanoTime() - started;
             }
+        }
+
+        private void logRetrieved(SearchRequest request, List<Document> documents) {
+            int search = ++searchCount;
+            String query = request.getQuery() == null ? "" : request.getQuery().replaceAll("\\s+", " ").trim();
+            log.info("chatv3 retrieved search={} count={} query={}", search, documents.size(), query);
+            for (int rank = 0; rank < documents.size(); rank++) {
+                Document document = documents.get(rank);
+                log.info(
+                        "chatv3 retrieved search={} rank={} vectorScore={} id={} file={} page={} chunkIndex={} preview={}",
+                        search,
+                        rank + 1,
+                        document.getScore() == null ? "" : document.getScore(),
+                        document.getId(),
+                        metadata(document, "file_name"),
+                        metadata(document, "page_number"),
+                        metadata(document, "index"),
+                        preview(document.getText())
+                );
+            }
+        }
+
+        private String metadata(Document document, String key) {
+            Object value = document.getMetadata().get(key);
+            return value == null ? "" : String.valueOf(value);
+        }
+
+        private String preview(String text) {
+            if (text == null || text.isBlank()) {
+                return "";
+            }
+            String oneLine = text.replaceAll("\\s+", " ").trim();
+            return oneLine.length() <= 160 ? oneLine : oneLine.substring(0, 160) + "...";
         }
 
         @Override

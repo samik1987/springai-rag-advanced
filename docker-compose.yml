@@ -1,0 +1,20 @@
+services:
+  mariadb:
+    image: mariadb:11.8
+    container_name: springai-mariadb
+    ports:
+      - "3308:3306"
+    environment:
+      MARIADB_ROOT_PASSWORD: my-secure-password
+      MARIADB_DATABASE: springai
+    volumes:
+      - springai-mariadb-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+volumes:
+  springai-mariadb-data:
