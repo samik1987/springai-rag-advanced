@@ -19,19 +19,26 @@ public class LoggingDocumentReranker implements DocumentPostProcessor {
     private static final int KEEP = 3;
 
     private final ChatClient chatClient;
+    private List<Document> forwarded = List.of();
 
     public LoggingDocumentReranker(ChatClient chatClient) {
         this.chatClient = chatClient;
+    }
+
+    public List<Document> forwarded() {
+        return forwarded;
     }
 
     @Override
     public List<Document> process(Query query, List<Document> documents) {
         List<Document> candidates = dedupe(documents);
         if (candidates.isEmpty()) {
+            forwarded = candidates;
             log.info("chatv3 forwarded count=0 from retrieved=0");
             return candidates;
         }
         if (candidates.size() == 1) {
+            forwarded = candidates;
             logRanked(1, 1, candidates.get(0), null, true);
             log.info("chatv3 forwarded count=1 from retrieved=1");
             return candidates;
@@ -57,6 +64,7 @@ public class LoggingDocumentReranker implements DocumentPostProcessor {
                 reranked.add(document);
             }
         }
+        forwarded = reranked;
         log.info("chatv3 forwarded count={} from retrieved={}", reranked.size(), candidates.size());
         return reranked;
     }

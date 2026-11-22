@@ -148,6 +148,7 @@ public class VectorController {
     public String getOpenAIResponseMetadataV3(@RequestBody String message, @RequestHeader String userid) {
         long started = System.nanoTime();
         TimingVectorStore timedStore = new TimingVectorStore(vectorStore, true);
+        LoggingDocumentReranker reranker = new LoggingDocumentReranker(ChatClient.builder(chatModel).build());
         LoggingRewriteQueryTransformer queryRewrite = new LoggingRewriteQueryTransformer(
                 RewriteQueryTransformer.builder()
                         .chatClientBuilder(_openAiChatClient.mutate().clone())
@@ -179,7 +180,7 @@ public class VectorController {
                 .documentJoiner(new ConcatenationDocumentJoiner())
 
                 // 🔹 Rerank the retrieved chunks and keep the best 3
-                .documentPostProcessors(new LoggingDocumentReranker(ChatClient.builder(chatModel).build()))
+                .documentPostProcessors(reranker)
 
                 // 🔹 Add context
                 .queryAugmenter(
@@ -198,6 +199,7 @@ public class VectorController {
         long callMs = millisSince(callStarted);
         log.info("chatv3 queryRewrite calls={}", queryRewrite.callCount());
         logTiming("chatv3", millisSince(started), timedStore.searchMillis(), callMs - timedStore.searchMillis());
+        ragEvaluationService.evaluate(message, reranker.forwarded(), answer);
         return answer;
     }
 
