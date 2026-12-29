@@ -2,6 +2,10 @@ server:
   port: 8081
 
 spring:
+  servlet:
+    multipart:
+      max-file-size: 50MB
+      max-request-size: 51MB
   datasource:
     url: jdbc:mariadb://localhost:3308/springai
     username: root
@@ -11,13 +15,17 @@ spring:
       api-key: ${api-key}
       chat:
         options:
-          model: gpt-5-mini
+          model: gpt-6.1-terra
       embedding:
         options:
           model: text-embedding-ada-002
+      audio:
+        transcription:
+          options:
+            model: ${OPENAI_TRANSCRIPTION_MODEL:whisper-1}
       eval:
         options:
-          model: gpt-5-mini
+          model: gpt-6.1-terra
     vectorstore:
       mariadb:
         initialize-schema: true
@@ -25,6 +33,36 @@ spring:
         dimensions: 1536
         table-name: ragstore
 
+# Ingestion converts every modality to text before embedding. See docs/TRAINING.md.
+app:
+  ingestion:
+    vision-model: ${OPENAI_VISION_MODEL:${spring.ai.openai.chat.options.model}}
+    max-pdf-pages: 20
+    pdf-dpi: 120
+    max-video-seconds: 120
+    frame-interval-seconds: 5
+    max-video-frames: 24
+    ffmpeg-path: ${FFMPEG_PATH:ffmpeg}
+    ffprobe-path: ${FFPROBE_PATH:ffprobe}
+    process-timeout-seconds: 60
+    chunk-tokens: 800
+    semantic:
+      # Higher values split more often; lower values keep more adjacent sentences together.
+      # Used by /savepdfdata only. Reranking runs when a question is sent to /openai/chatv3.
+      similarity-threshold: 0.75
+
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      access: read-only
+      show-details: always
+    prometheus:
+      access: unrestricted
 
 logging:
   level:

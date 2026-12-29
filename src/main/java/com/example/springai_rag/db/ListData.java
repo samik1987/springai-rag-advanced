@@ -2,8 +2,13 @@ package com.example.springai_rag.db;
 
 import java.util.List;
 
+/**
+ * Supplies fixed teaching examples for the /savedata endpoint. Despite the package name, this
+ * class does not query a database; VectorStoreService turns these strings into stored documents.
+ */
 public class ListData {
 
+    /** Returns the immutable example sentences; calling this method does not create embeddings. */
     public static List<String> getData()
     {
 
